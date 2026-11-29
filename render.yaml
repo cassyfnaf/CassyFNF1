@@ -14,17 +14,8 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD
-        value: yunyus$_123
-        sync: true
-      - key: FNFHUB_BASE_URL
-        value: https://mod.fnfhub.net
-      - key: FNFHUB_EMBED_BASE_URL
-        value: https://mod.fnfhub.net/games
-      - key: FNFHUB_API_URL
-        value: https://mod.fnfhub.net/games/24899?token=c28f0c6ecd0c3cc97d2a212fb9f58dd7
-        sync: true
-      - key: FNFHUB_ACCESS_TOKEN
-        value: c28f0c6ecd0c3cc97d2a212fb9f58dd7
-        sync: true
-      - key: SYNC_INTERVAL_MINUTES
-        value: "360"
+        sync: false
+      - key: ITCH_CATALOG_WORKER_URL
+        sync: false
+      - key: ITCH_CATALOG_WORKER_TOKEN
+        sync: false
