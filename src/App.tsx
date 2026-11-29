@@ -336,8 +336,9 @@ function GamePage({ favorites, onToggleFavorite }: { favorites: string[]; onTogg
   const [playing, setPlaying] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameFailed, setFrameFailed] = useState(false);
+  const [playerActionError, setPlayerActionError] = useState("");
   useEffect(() => {
-    setLoading(true); setPlaying(false); setFrameLoaded(false); setFrameFailed(false);
+    setLoading(true); setPlaying(false); setFrameLoaded(false); setFrameFailed(false); setPlayerActionError("");
     setError("");
     api.game(id).then(setGame).catch((reason: unknown) => {
       setGame(null);
@@ -349,13 +350,19 @@ function GamePage({ favorites, onToggleFavorite }: { favorites: string[]; onTogg
     setPlaying(true);
     setFrameLoaded(false);
     setFrameFailed(false);
+    setPlayerActionError("");
     rememberRecentlyPlayed(game.id);
   };
-  const reload = () => { setFrameLoaded(false); setFrameFailed(false); setPlaying(false); window.setTimeout(() => setPlaying(true), 30); };
-  const fullscreen = () => {
+  const reload = () => { setFrameLoaded(false); setFrameFailed(false); setPlayerActionError(""); setPlaying(false); window.setTimeout(() => setPlaying(true), 30); };
+  const fullscreen = async () => {
     const frame = document.querySelector<HTMLIFrameElement>(".player-frame iframe");
-    if (frame?.requestFullscreen) void frame.requestFullscreen();
-    else if (frame?.parentElement?.requestFullscreen) void frame.parentElement.requestFullscreen();
+    try {
+      if (frame?.requestFullscreen) await frame.requestFullscreen();
+      else if (frame?.parentElement?.requestFullscreen) await frame.parentElement.requestFullscreen();
+      else setPlayerActionError(t("fullscreenUnavailable"));
+    } catch (reason) {
+      setPlayerActionError(reason instanceof Error ? reason.message : t("fullscreenUnavailable"));
+    }
   };
   if (loading) return <LoadingState />;
   if (!game) return error ? <ErrorState message={error} /> : <EmptyState title={t("noGames")} description={t("noGamesDescription")} icon={<CircleAlert />} />;
@@ -371,26 +378,32 @@ function GamePage({ favorites, onToggleFavorite }: { favorites: string[]; onTogg
           {game.description && <p className="detail-description">{game.description}</p>}
           {game.tags.length > 0 && <div className="sidebar-tags">{game.tags.map((tag) => <span className="meta-chip" key={tag}>{tag}</span>)}</div>}
           <div className="detail-actions" style={{ marginTop: 18 }}>
-            <button className="button-primary" onClick={start} disabled={!game.playable}><Play fill="currentColor" />{t("startPlaying")}</button>
+            {game.playable && game.embedUrl
+              ? <button className="button-primary" onClick={start}><Play fill="currentColor" />{t("startPlaying")}</button>
+              : game.sourceUrl
+                ? <a className="button-primary" href={game.sourceUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight />{t("openOnItch")}</a>
+                : <button className="button-primary" disabled>{t("details")}</button>}
+            {game.playable && game.sourceUrl && <a className="button-secondary" href={game.sourceUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight />{t("openOnItch")}</a>}
             <button className={`button-secondary${favorites.includes(game.id) ? " saved" : ""}`} onClick={() => onToggleFavorite(game.id)}><Heart />{favorites.includes(game.id) ? t("unfavorite") : t("favorite")}</button>
           </div>
           {playing && game.embedUrl && <div className="player-wrap">
             <div className="player-head"><h2>{game.title}</h2><div className="player-controls">
               <button className="icon-button" onClick={reload} title={t("retry")} aria-label={t("retry")}><RefreshCw /></button>
-              <button className="icon-button" onClick={fullscreen} title="Fullscreen" aria-label="Fullscreen"><Maximize /></button>
+              <button className="icon-button" onClick={() => void fullscreen()} title={t("fullscreen")} aria-label={t("fullscreen")}><Maximize /></button>
             </div></div>
             <div className="player-frame">
               {!frameLoaded && !frameFailed && <div className="player-loading"><div style={{ textAlign: "center" }}><div className="spinner" />{t("loadingGame")}</div></div>}
               {frameFailed ? <div className="player-loading"><div><CircleAlert style={{ margin: "0 auto 10px" }} />{t("playerError")}<br /><button className="text-link" onClick={start}>{t("retry")}</button></div></div> :
                 <iframe title={game.title} src={game.embedUrl} allow="autoplay; fullscreen; picture-in-picture; cross-origin-isolated" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onLoad={() => setFrameLoaded(true)} onError={() => setFrameFailed(true)} />}
             </div>
+            {playerActionError && <p className="error-text" role="alert">{playerActionError}</p>}
             <p className="player-note">{t("embedNote")}</p>
           </div>}
           <AdSlot position="detail" />
         </section>
         <aside className="detail-sidebar">
-          <div className="sidebar-panel"><h3>{t("source")}</h3><p>Game details are sourced from FNFHub. Gameplay opens inside the authorized FNFHub player wrapper.</p></div>
-          <div className="sidebar-panel"><h3>{t("similar")}</h3><p>More related mods will appear once the authorized catalog feed is available.</p></div>
+          <div className="sidebar-panel"><h3>{t("source")}</h3><p>{t("sourcePageInfo")}</p></div>
+          <div className="sidebar-panel"><h3>{t("similar")}</h3><p>{t("similarDescription")}</p></div>
           <AdSlot position="sidebar" />
         </aside>
       </div>
@@ -490,14 +503,14 @@ function AdminPage() {
   return <div className="admin-wrap">
     <div className="admin-header"><div><h1 className="page-title">{t("adminTitle")}</h1><p style={{ color: "var(--muted)", fontSize: 11 }}>{t("adminDescription")}</p></div><button className="button-secondary" onClick={signOut}><LogOut size={14} />{t("logout")}</button></div>
     <div className="admin-stats">
-      <Stat label={t("totalMods")} value={status.gameCount} /><Stat label={t("playable")} value={status.playableCount} /><Stat label={t("hidden")} value={status.hiddenCount} /><Stat label={t("lastSync")} value={status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleDateString() : "—"} />
+      <Stat label={t("totalMods")} value={status.gameCount} /><Stat label={t("hidden")} value={status.hiddenCount} /><Stat label={t("lastSync")} value={status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleDateString() : "—"} />
     </div>
     <section className="admin-box"><h2>{t("integration")}</h2><p>{status.integrationMessage}</p><p><strong>Status:</strong> {status.syncStatus}</p>
       <button className="button-primary" onClick={triggerSync} disabled={busy}><RefreshCw size={14} />{busy ? t("syncing") : t("syncNow")}</button>{error && <p className="error-text">{error}</p>}
     </section>
-    <section className="admin-box"><h2>FNFHub catalog</h2>{games.length === 0 ? <p>{t("noGamesDescription")}</p> : games.map((game) => <div className="admin-game-row" key={game.id}>
+    <section className="admin-box"><h2>itch.io catalog</h2>{games.length === 0 ? <p>{t("noGamesDescription")}</p> : games.map((game) => <div className="admin-game-row" key={game.id}>
       {game.thumbnail && <img src={game.thumbnail} alt="" loading="lazy" />}
-      <div><strong>{game.title}</strong><small>{game.sourceGameId} · {game.playable ? t("playable") : "Unavailable"}</small></div>
+      <div><strong>{game.title}</strong><small>{game.author} · {game.source}</small></div>
       <button onClick={() => void toggle(game, "featured")}>{game.featured ? "Unfeature" : t("feature")}</button>
       <button onClick={() => void toggle(game, "hidden")}>{game.hidden ? t("show") : t("hide")}</button>
     </div>)}</section>
@@ -510,11 +523,11 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 function LegalPage({ title, kind }: { title: string; kind: "about" | "contact" | "privacy" | "cookies" | "disclaimer" }) {
   const copy: Record<typeof kind, ReactNode> = {
-    about: <><p>Cassy FNF is an independent discovery experience for Friday Night Funkin' mods. The platform is designed to surface provider-sourced metadata and let players launch compatible games through FNFHub's own player wrapper.</p><h2>Provider availability</h2><p>The public FNFHub site currently does not publish a catalog API contract. Cassy FNF will not scrape the site or invent game listings. Catalog synchronization will be enabled only after an authorized feed and its access terms are confirmed.</p></>,
-    contact: <><p>For questions, accessibility requests, or removal requests, contact the site operator at the email address configured for this deployment. No public contact address has been configured yet.</p><p>For game ownership and provider access requests, contact FNFHub directly.</p></>,
-    privacy: <><p>Cassy FNF uses local browser storage to remember your language, favorite game IDs, and recently played game IDs. These values stay in your browser and are not linked to an account.</p><h2>Server data</h2><p>The service processes requests and stores catalog metadata required to operate the site. Admin sign-in uses a session cookie. Do not enter personal information into game searches.</p><h2>Third parties</h2><p>When you load an embedded FNFHub player, FNFHub and the game host may receive your IP address and browser data. Optional advertising may use third-party cookies only when configured by the site operator.</p></>,
-    cookies: <><p>The site uses an essential session cookie for authenticated administration. Language, favorites, and recently played preferences are stored in local browser storage rather than cookies.</p><p>FNFHub's embedded player or enabled advertising providers may set their own cookies. Their policies apply to those services.</p></>,
-    disclaimer: <><p>Cassy FNF is an independent fan discovery platform and is not affiliated with or endorsed by the creators of Friday Night Funkin' or FNFHub. Game names, artwork, and gameplay remain the property of their respective creators and providers.</p><p>Games are served by FNFHub. Availability, content, audio, controls, and compatibility are controlled by the provider. No game is represented as tested until it has been verified.</p></>,
+    about: <><p>Cassy FNF is an independent discovery experience for Friday Night Funkin' projects listed on itch.io. Catalog metadata comes from itch.io's public FNF tag feed through a configured Cloudflare Worker. Downloads and gameplay stay on each creator's itch.io page.</p></>,
+    contact: <><p>For questions, accessibility requests, or removal requests, contact the site operator at the email address configured for this deployment. No public contact address has been configured yet.</p><p>For project ownership or content requests, contact the creator on itch.io.</p></>,
+    privacy: <><p>Cassy FNF uses local browser storage to remember your language, favorite game IDs, and recently played game IDs. These values stay in your browser and are not linked to an account.</p><h2>Server data</h2><p>The service requests public catalog metadata through the configured Cloudflare Worker and stores it in its database. Admin sign-in uses a session cookie. Do not enter personal information into game searches.</p><h2>Third parties</h2><p>Project images are loaded from itch.io's image host. When you open a creator's itch.io page, itch.io may receive your IP address and browser data. Optional advertising may use third-party cookies only when configured by the site operator.</p></>,
+    cookies: <><p>The site uses an essential session cookie for authenticated administration. Language, favorites, and recently played preferences are stored in local browser storage rather than cookies.</p><p>When you open an itch.io project or enabled advertising providers, those services may use their own cookies and policies.</p></>,
+    disclaimer: <><p>Cassy FNF is an independent fan discovery platform and is not affiliated with or endorsed by the creators of Friday Night Funkin' or itch.io. Project names, artwork, downloads, and gameplay remain the property and responsibility of their respective creators.</p><p>Project links lead to itch.io. Availability, content, downloads, audio, and compatibility are controlled by each creator. No game is represented as tested until it has been verified.</p></>,
   };
   return <article className="document-page"><div className="eyebrow"><Sparkles size={14} /> CASSY FNF</div><h1>{title}</h1>{copy[kind]}</article>;
 }

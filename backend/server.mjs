@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { db } from "./database.mjs";
-import { createOfficialEmbedUrl, getIntegrationStatus, getProviderConfig, ProviderIntegrationUnavailableError, synchronizeCatalog } from "./fnfhub.mjs";
+import { CatalogUnavailableError, getIntegrationStatus, resolveGameEmbedUrl, synchronizeCatalog } from "./itchio.mjs";
 import { SQLiteSessionStore } from "./session-store.mjs";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,7 +20,6 @@ const adminPassword = process.env.ADMIN_PASSWORD || "";
 const adminSalt = randomBytes(16);
 const expectedAdminHash = adminPassword ? scryptSync(adminPassword, adminSalt, 64) : null;
 const adminEnabled = Boolean(adminPassword && process.env.SESSION_SECRET);
-const providerConfig = getProviderConfig();
 
 app.set("trust proxy", isProduction ? 1 : false);
 app.disable("x-powered-by");
@@ -32,9 +31,9 @@ app.use(helmet({
       scriptSrc: ["'self'", "https://pagead2.googlesyndication.com", "https://www.googletagservices.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
-      imgSrc: ["'self'", "data:", "https://mod.fnfhub.net", "https://pagead2.googlesyndication.com"],
-      connectSrc: ["'self'", "https://mod.fnfhub.net", "https://pagead2.googlesyndication.com"],
-      frameSrc: ["'self'", "https://mod.fnfhub.net", "https://game.fnfhub.net", "https://googleads.g.doubleclick.net"],
+      imgSrc: ["'self'", "data:", "https://img.itch.zone", "https://pagead2.googlesyndication.com"],
+      connectSrc: ["'self'", "https://pagead2.googlesyndication.com"],
+      frameSrc: ["'self'", "https://*.itch.zone", "https://googleads.g.doubleclick.net"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       frameAncestors: ["'self'"],
@@ -72,7 +71,7 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use("/api", apiLimiter);
-const idSchema = z.string().regex(/^\d{1,20}$/);
+const idSchema = z.string().regex(/^(?:\d{1,20}|[a-f0-9]{20})$/);
 const loginSchema = z.object({ password: z.string().min(1).max(256) });
 const updateSchema = z.object({
   hidden: z.boolean().optional(),
@@ -116,7 +115,20 @@ function safeProviderImage(value) {
   if (typeof value !== "string" || !value) return null;
   try {
     const url = new URL(value);
-    if (url.protocol === "https:" && url.hostname === "mod.fnfhub.net" && url.pathname.startsWith("/uploads/game/")) return url.toString();
+    if (url.protocol === "https:" && url.hostname === "img.itch.zone") return url.toString();
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function safeItchGameUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    const path = url.pathname.split("/").filter(Boolean);
+    if (url.protocol === "https:" && (url.hostname === "itch.io" || url.hostname.endsWith(".itch.io")) &&
+        path.length === 1 && !url.search && !url.hash) return url.toString();
   } catch {
     return null;
   }
@@ -124,7 +136,6 @@ function safeProviderImage(value) {
 }
 
 function toPublicGame(row) {
-  const embedUrl = row.playable ? createOfficialEmbedUrl(row.source_game_id, providerConfig) : null;
   return {
     id: row.id,
     title: row.title,
@@ -134,11 +145,11 @@ function toPublicGame(row) {
     author: row.author,
     categories: parseJsonArray(row.categories).filter((category) => allowedCategories.has(category)),
     tags: parseJsonArray(row.tags),
-    source: "FNFHub",
+    source: "itch.io",
     sourceGameId: row.source_game_id,
-    sourceUrl: `${providerConfig.baseUrl}/games/${encodeURIComponent(row.source_game_id)}`,
-    embedUrl,
-    playable: Boolean(embedUrl),
+    sourceUrl: safeItchGameUrl(row.source_game_id),
+    embedUrl: null,
+    playable: false,
     featured: bool(row.featured),
     hidden: bool(row.hidden),
     popularity: row.popularity,
@@ -155,10 +166,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     service: "Cassy FNF",
-    integration: {
-      ...integration,
-      gameplay: "wrapper_verified",
-    },
+    integration,
   });
 });
 
@@ -213,12 +221,14 @@ app.get("/api/catalog-meta", (req, res) => {
   res.json({ categories, hasRatings });
 });
 
-app.get("/api/games/:id", (req, res) => {
+app.get("/api/games/:id", async (req, res) => {
   const parsedId = idSchema.safeParse(req.params.id);
   if (!parsedId.success) return res.status(400).json({ error: "Invalid game ID." });
   const row = db.prepare("SELECT * FROM games WHERE id = ? AND hidden = 0").get(parsedId.data);
   if (!row) return res.status(404).json({ error: "FNF mod not found in the synchronized catalog." });
-  res.json(toPublicGame(row));
+  const game = toPublicGame(row);
+  const embedUrl = game.sourceUrl ? await resolveGameEmbedUrl(game.sourceUrl) : null;
+  res.json({ ...game, embedUrl, playable: Boolean(embedUrl) });
 });
 
 app.get("/api/admin/status", (req, res) => {
@@ -231,7 +241,7 @@ app.get("/api/admin/status", (req, res) => {
     playableCount: counts.playable || 0,
     hiddenCount: counts.hidden || 0,
     lastSyncAt: lastSync,
-    syncStatus: "Disabled — awaiting documented FNFHub catalog API access",
+    syncStatus: integration.catalog === "available" ? "Ready — itch.io via Cloudflare Worker" : "Unavailable — configure the Cloudflare Worker",
     integrationMessage: getIntegrationStatus().message,
   });
 });
@@ -265,7 +275,7 @@ app.post("/api/admin/sync", sameOrigin, isAdmin, async (_req, res, next) => {
     await synchronizeCatalog();
     res.json({ message: "Catalog synchronized." });
   } catch (error) {
-    if (error instanceof ProviderIntegrationUnavailableError) return res.status(error.statusCode).json({ error: error.message });
+    if (error instanceof CatalogUnavailableError) return res.status(error.statusCode).json({ error: error.message });
     next(error);
   }
 });

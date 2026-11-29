@@ -7,7 +7,7 @@ export interface Game {
   author?: string | null;
   categories: string[];
   tags: string[];
-  source: "FNFHub";
+  source: "itch.io";
   sourceGameId: string;
   sourceUrl?: string | null;
   embedUrl?: string | null;
@@ -38,8 +38,8 @@ export interface Health {
   status: string;
   service: string;
   integration: {
-    catalog: "unavailable" | "awaiting_provider";
-    gameplay: "wrapper_verified" | "awaiting_catalog";
+    catalog: "available" | "unavailable";
+    gameplay: "external";
     message: string;
   };
 }
