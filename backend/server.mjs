@@ -232,6 +232,7 @@ app.get("/api/games/:id", async (req, res) => {
 });
 
 app.get("/api/admin/status", (req, res) => {
+  const integration = getIntegrationStatus();
   const counts = db.prepare("SELECT COUNT(*) AS total, SUM(playable) AS playable, SUM(hidden) AS hidden FROM games").get();
   const lastSync = db.prepare("SELECT value FROM app_meta WHERE key = 'last_sync_at'").get()?.value ?? null;
   res.json({
@@ -242,7 +243,7 @@ app.get("/api/admin/status", (req, res) => {
     hiddenCount: counts.hidden || 0,
     lastSyncAt: lastSync,
     syncStatus: integration.catalog === "available" ? "Ready — itch.io via Cloudflare Worker" : "Unavailable — configure the Cloudflare Worker",
-    integrationMessage: getIntegrationStatus().message,
+    integrationMessage: integration.message,
   });
 });
 
