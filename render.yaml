@@ -2,7 +2,7 @@ services:
   - type: web
     name: cassy-fnf
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -10,7 +10,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_PATH
-        value: /var/data/cassy.sqlite
+        value: ./data/cassy.sqlite
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD
@@ -25,7 +25,3 @@ services:
         sync: false
       - key: SYNC_INTERVAL_MINUTES
         value: "360"
-    disk:
-      name: cassy-fnf-data
-      mountPath: /var/data
-      sizeGB: 1
