@@ -14,6 +14,7 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD
+        value: yunyus$_123
         sync: false
       - key: FNFHUB_BASE_URL
         value: https://mod.fnfhub.net
