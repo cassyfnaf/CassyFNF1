@@ -113,7 +113,17 @@ export function getCatalogConfig(env = process.env) {
 }
 
 export function getIntegrationStatus(env = process.env) {
-  const configured = Boolean(getCatalogConfig(env));
+  let configured;
+  try {
+    configured = Boolean(getCatalogConfig(env));
+  } catch (error) {
+    if (!(error instanceof CatalogUnavailableError)) throw error;
+    return {
+      catalog: "unavailable",
+      gameplay: "external",
+      message: error.message,
+    };
+  }
   return {
     catalog: configured ? "available" : "unavailable",
     gameplay: "external",

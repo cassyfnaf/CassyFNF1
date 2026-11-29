@@ -34,6 +34,12 @@ test("parses public itch.io RSS entries and rejects non-itch links", () => {
 test("requires a configured HTTPS Cloudflare catalog endpoint and token", () => {
   assert.equal(getCatalogConfig({}), null);
   assert.equal(getIntegrationStatus({}).catalog, "unavailable");
+  const invalidStatus = getIntegrationStatus({
+    ITCH_CATALOG_WORKER_URL: "https://worker.example/",
+    ITCH_CATALOG_WORKER_TOKEN: "test-token",
+  });
+  assert.equal(invalidStatus.catalog, "unavailable");
+  assert.match(invalidStatus.message, /\/catalog\.xml/);
   assert.throws(() => getCatalogConfig({
     ITCH_CATALOG_WORKER_URL: "http://worker.example/catalog.xml",
     ITCH_CATALOG_WORKER_TOKEN: "test-token",
