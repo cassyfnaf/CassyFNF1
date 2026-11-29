@@ -16,6 +16,8 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: ITCH_CATALOG_WORKER_URL
+        value: https://cassy-fnf-catalog.cassyfnaf.workers.dev/
         sync: false
       - key: ITCH_CATALOG_WORKER_TOKEN
+        value: 6fa84f67ee1a92119e63fc80a27c7a06e222598f5f8a1e8cda4008983c1fa1fe
         sync: false
